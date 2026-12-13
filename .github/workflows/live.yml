@@ -24,6 +24,7 @@ jobs:
     env:
       TZ: America/New_York
       SITE_DATA_KEY: ${{ secrets.SITE_DATA_KEY }}
+      SITE_DAY_SECRET: ${{ secrets.SITE_DAY_SECRET }}   # 13 Dec: the site's data key changes every day (website.day_key)
     steps:
       - uses: actions/checkout@v5
         with:
