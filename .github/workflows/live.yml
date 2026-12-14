@@ -96,6 +96,7 @@ jobs:
           DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
           DISCORD_SLIP_BOT_TOKEN: ${{ secrets.SLIP_BOT_TOKEN }}
           DISCORD_UNIT_BOT_TOKEN: ${{ secrets.UNIT_BOT_TOKEN }}
+          ACCESS_BOT_TOKEN: ${{ secrets.ACCESS_BOT_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           HC_PING_URL: ${{ secrets.HC_PING_URL }}
           STATE_REMOTE: ${{ secrets.PRIVATE_REPO_URL }}
