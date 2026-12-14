@@ -47,7 +47,17 @@ jobs:
           echo "GIT_SSH_COMMAND=ssh -i $HOME/.ssh/app_key -o StrictHostKeyChecking=accept-new" >> "$GITHUB_ENV"
           export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/app_key -o StrictHostKeyChecking=accept-new"
           git clone -q --depth 1 "${{ secrets.PRIVATE_REPO_URL }}" app
-          cd app && (git fetch -q --depth 1 origin state && git checkout -q FETCH_HEAD -- . || echo "no saved data yet")
+          # 13 Dec sweep: a failed download used to look like "no saved data yet", so the run rebuilt an empty database
+          # and saved it over the real one. Now: no state branch = first setup; branch there but not downloaded = stop.
+          cd app
+          has=0; git ls-remote --exit-code --heads origin state > /dev/null || has=$?
+          if [ "$has" = 2 ]; then
+            echo "no saved data yet"
+          elif [ "$has" = 0 ] && (git fetch -q --depth 1 origin state || (sleep 20 && git fetch -q --depth 1 origin state)); then
+            git checkout -q FETCH_HEAD -- .
+          else
+            echo "could not download the saved data - stopping so it is never overwritten"; exit 1
+          fi
           git config --global url."https://x-access-token:${{ github.token }}@github.com/".insteadOf "https://github.com/"
           echo "ready"
 
