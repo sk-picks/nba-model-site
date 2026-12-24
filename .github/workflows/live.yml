@@ -101,6 +101,7 @@ jobs:
           ACCESS_BOT_TOKEN: ${{ secrets.ACCESS_BOT_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           HC_PING_URL: ${{ secrets.HC_PING_URL }}
+          SHARPAPI_KEY: ${{ secrets.SHARPAPI_KEY }}
           STATE_REMOTE: ${{ secrets.PRIVATE_REPO_URL }}
         run: cd app && python -u cloud.py --${{ steps.kind.outputs.kind }} --out ../site_out 2>> run.log
 
