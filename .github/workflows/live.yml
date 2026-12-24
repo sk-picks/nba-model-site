@@ -59,7 +59,13 @@ jobs:
             echo "could not download the saved data - stopping so it is never overwritten"; exit 1
           fi
           # 20 Dec 2026: the database is saved compressed (GitHub refuses files over 100 MB); a broken file stops the run
-          if [ -f nba_model.db.gz ]; then gunzip -f nba_model.db.gz; fi
+          # 24 Dec 2026: any database can come zipped, and a big zip in pieces (.gz.00, .gz.01 ...), see savezip.py
+          for p in *.db.gz.00; do
+            if [ -f "$p" ]; then cat "${p%.00}".[0-9][0-9] > "${p%.00}"; rm "${p%.00}".[0-9][0-9]; fi
+          done
+          for z in *.db.gz; do
+            if [ -f "$z" ]; then gunzip -f "$z"; fi
+          done
           git config --global url."https://x-access-token:${{ github.token }}@github.com/".insteadOf "https://github.com/"
           echo "ready"
 
