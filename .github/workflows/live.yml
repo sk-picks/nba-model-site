@@ -83,8 +83,11 @@ jobs:
           (sudo apt-get install -y -qq tesseract-ocr > /dev/null 2>&1 && echo "text reader ready") || echo "text reader not installed"
 
       - name: First time only - download every season
-        if: steps.kind.outputs.kind != 'skip' && hashFiles('app/nba_model.db') == ''
-        run: cd app && python data.py backfill > /dev/null && python backtest.py --save > /dev/null && echo "backfill done"
+        if: steps.kind.outputs.kind != 'skip'
+        # 26 Dec 2026: GitHub's own hashFiles() hung for its 2-minute limit and stopped the run, so the shell looks for the file
+        run: |
+          if [ -f app/nba_model.db ]; then echo "saved data is here"; exit 0; fi
+          cd app && python data.py backfill > /dev/null && python backtest.py --save > /dev/null && echo "backfill done"
 
       - name: Keep the timer alive
         if: steps.kind.outputs.kind != 'skip'
@@ -112,7 +115,9 @@ jobs:
         run: cd app && python -u cloud.py --${{ steps.kind.outputs.kind }} --out ../site_out 2>> run.log
 
       - name: Start again with the new code
-        if: always() && hashFiles('app/.restart') != ''
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run live.yml -R ${{ github.repository }} -f kind=live && echo "started a fresh run with the new code"
+        run: |
+          if [ ! -f app/.restart ]; then exit 0; fi
+          gh workflow run live.yml -R ${{ github.repository }} -f kind=live && echo "started a fresh run with the new code"
