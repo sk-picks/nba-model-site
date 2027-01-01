@@ -1,0 +1,93 @@
+# Copy of the file for the PUBLIC site repo (beside live.yml). Teaches the 16 player networks again with the Mac off. It never writes main:
+# it writes branches teach-* of the private repo, and apply=yes only adds teach-apply/<day> for the manager to check.
+# Needs in the private repo: reteach_cloud/ (on main, or the branch given as `code`) and the branch teach-inputs (box.sha256 + box_1994_2027_espn/).
+name: teach
+on:
+  schedule:
+    - cron: "17 9 10-12 1 *"       # 10 Jan 4:17 AM ET; 11 and 12 Jan try again if it failed or GitHub skipped it (done = the date inside the file moved, so they stop)
+  workflow_dispatch:
+    inputs:
+      apply: { description: "write a branch teach-apply/<day> with the new files if they pass (main is never written)", type: choice, options: ["no", "yes"], default: "no" }
+      code: { description: "private repo branch to take the code from", default: "main" }
+      last: { description: "last day to teach (empty = yesterday)", default: "" }
+concurrency: { group: teach, cancel-in-progress: false }
+permissions: { contents: read }
+env:
+  TZ: America/New_York
+  APPLY: ${{ github.event_name == 'schedule' && 'yes' || inputs.apply }}
+jobs:
+  prep:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    outputs: { go: "${{ steps.s.outputs.go }}", sha: "${{ steps.s.outputs.sha }}", last: "${{ steps.s.outputs.last }}", first: "${{ steps.s.outputs.first }}" }
+    steps:
+      - &code
+        name: Private code
+        env: { KEY: "${{ secrets.PRIVATE_REPO_KEY }}", URL: "${{ secrets.PRIVATE_REPO_URL }}", CODE: "${{ inputs.code || 'main' }}" }
+        run: |
+          mkdir -p ~/.ssh && printf '%s\n' "$KEY" > ~/.ssh/app_key && chmod 600 ~/.ssh/app_key
+          echo "GIT_SSH_COMMAND=ssh -i $HOME/.ssh/app_key -o StrictHostKeyChecking=accept-new" >> "$GITHUB_ENV"
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/app_key -o StrictHostKeyChecking=accept-new"
+          # this log is public: git's own messages can name the private repo, so they are dropped
+          git clone -q --depth 1 --branch "$CODE" "$URL" app > /dev/null 2>&1 || { echo "could not get the private code"; exit 1; }
+          if [ -n "$SHA" ]; then { git -C app fetch -q --depth 1 origin "$SHA" && git -C app checkout -q "$SHA"; } > /dev/null 2>&1 || { echo "could not get prep's version of the code"; exit 1; }; fi
+      - &python
+        uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - &install
+        name: Install
+        run: |
+          pip install -q torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q -r app/requirements.txt pyarrow==26.0.0     # the live cloud's versions; other pins beside them can't be installed
+      - id: s
+        name: Due? and the snapshot
+        env: { PRIVATE_REPO_URL: "${{ secrets.PRIVATE_REPO_URL }}", LAST_IN: "${{ inputs.last }}", EVENT: "${{ github.event_name }}" }
+        run: |
+          go=$(cd app && python -c "import numpy,datetime; print('yes' if str(numpy.load('prop_learned_model.npz')['retrain'])<=str(datetime.date.today()) else 'no')")
+          [ "$EVENT" = workflow_dispatch ] && go=yes
+          last=$(date -d "${LAST_IN:-yesterday}" +%F)
+          first=2026-12-27; [[ "$last" > "2027-03-01" ]] && first=     # two lessons (BLUEPRINT 9do) is the plan of January 2027 only
+          { echo "go=$go"; echo "last=$last"; echo "first=$first"; echo "sha=$(git -C app rev-parse HEAD)"; } >> "$GITHUB_OUTPUT"
+          python app/reteach_cloud/gate.py --check
+          if [ $go = yes ]; then bash app/reteach_cloud/job.sh prep; fi
+  teach:
+    needs: prep
+    if: needs.prep.outputs.go == 'yes'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix: { fam: [main64, five64, main128, five128], n: [0, 1, 2, 3] }
+    env: { LAST: "${{ needs.prep.outputs.last }}", FIRST: "${{ needs.prep.outputs.first }}", SHA: "${{ needs.prep.outputs.sha }}" }     # SHA: every job takes prep's version of the code
+    steps:
+      - *code
+      - *python
+      - *install
+      - name: One network
+        env: { PRIVATE_REPO_URL: "${{ secrets.PRIVATE_REPO_URL }}" }
+        run: bash app/reteach_cloud/job.sh teach ${{ matrix.fam }} ${{ matrix.n }}
+  finish:
+    needs: [prep, teach]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    env: { LAST: "${{ needs.prep.outputs.last }}", FIRST: "${{ needs.prep.outputs.first }}", SHA: "${{ needs.prep.outputs.sha }}" }     # SHA: every job takes prep's version of the code
+    steps:
+      - *code
+      - *python
+      - *install
+      - name: Compare, pack, prove, test, keep only if not worse
+        env: { PRIVATE_REPO_URL: "${{ secrets.PRIVATE_REPO_URL }}", DISCORD_BOT_TOKEN: "${{ secrets.DISCORD_BOT_TOKEN }}", ACCESS_BOT_TOKEN: "${{ secrets.ACCESS_BOT_TOKEN }}" }
+        run: bash app/reteach_cloud/job.sh finish
+  failed:
+    needs: [prep, teach, finish]
+    if: ${{ always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}     # a job over its time limit may count as cancelled
+    runs-on: ubuntu-26.04
+    env: { SHA: "${{ needs.prep.outputs.sha }}" }
+    steps:
+      - *code
+      - *python
+      - name: DM
+        env: { PRIVATE_REPO_URL: "${{ secrets.PRIVATE_REPO_URL }}", DISCORD_BOT_TOKEN: "${{ secrets.DISCORD_BOT_TOKEN }}", ACCESS_BOT_TOKEN: "${{ secrets.ACCESS_BOT_TOKEN }}" }
+        run: |
+          pip install -q -r app/requirements.txt
+          bash app/reteach_cloud/job.sh dm "The teaching job failed; the old networks stay. Logs: branches teach-run/ and teach-result/ of the private repo. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
