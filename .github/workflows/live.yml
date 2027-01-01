@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   model:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04     # 1 Jan 2027: the same machine 'latest' was; fixed, so GitHub can't change it under a running season
     timeout-minutes: 350
     env:
       TZ: America/New_York
