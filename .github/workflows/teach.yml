@@ -1,13 +1,14 @@
-# Copy of the file for the PUBLIC site repo (beside live.yml). Teaches the 16 player networks again with the Mac off. It never writes main:
-# it writes branches teach-* of the private repo, and apply=yes only adds teach-apply/<day> for the manager to check.
+# Copy of the file for the PUBLIC site repo (beside live.yml). Teaches the 16 player networks again with the Mac off. It writes branches teach-*
+# of the private repo; apply=yes (always on the timer) also puts new files that passed on main, and the live cloud restarts with them.
 # Needs in the private repo: reteach_cloud/ (on main, or the branch given as `code`) and the branch teach-inputs (box.sha256 + box_1994_2027_espn/).
 name: teach
 on:
   schedule:
     - cron: "17 9 10-12 1 *"       # 10 Jan 4:17 AM ET; 11 and 12 Jan try again if it failed or GitHub skipped it (done = the date inside the file moved, so they stop)
+    - cron: "17 9 1-3 10 *"        # every 1 Oct, with 2 more tries; does nothing unless the date inside the file has come
   workflow_dispatch:
     inputs:
-      apply: { description: "write a branch teach-apply/<day> with the new files if they pass (main is never written)", type: choice, options: ["no", "yes"], default: "no" }
+      apply: { description: "put the new files on main (live) if they pass", type: choice, options: ["no", "yes"], default: "no" }
       code: { description: "private repo branch to take the code from", default: "main" }
       last: { description: "last day to teach (empty = yesterday)", default: "" }
 concurrency: { group: teach, cancel-in-progress: false }
@@ -43,7 +44,7 @@ jobs:
         name: Due? and the snapshot
         env: { PRIVATE_REPO_URL: "${{ secrets.PRIVATE_REPO_URL }}", LAST_IN: "${{ inputs.last }}", EVENT: "${{ github.event_name }}" }
         run: |
-          go=$(cd app && python -c "import numpy,datetime; print('yes' if str(numpy.load('prop_learned_model.npz')['retrain'])<=str(datetime.date.today()) else 'no')")
+          go=$(cd app && python reteach_cloud/gate.py --due)
           [ "$EVENT" = workflow_dispatch ] && go=yes
           last=$(date -d "${LAST_IN:-yesterday}" +%F)
           first=2026-12-27; [[ "$last" > "2027-03-01" ]] && first=     # two lessons (BLUEPRINT 9do) is the plan of January 2027 only
@@ -70,12 +71,14 @@ jobs:
     needs: [prep, teach]
     runs-on: ubuntu-26.04
     timeout-minutes: 120
+    outputs: { where: "${{ steps.f.outputs.where }}" }
     env: { LAST: "${{ needs.prep.outputs.last }}", FIRST: "${{ needs.prep.outputs.first }}", SHA: "${{ needs.prep.outputs.sha }}" }     # SHA: every job takes prep's version of the code
     steps:
       - *code
       - *python
       - *install
-      - name: Compare, pack, prove, test, keep only if not worse
+      - id: f
+        name: Compare, pack, prove, test, keep only if not worse
         env: { PRIVATE_REPO_URL: "${{ secrets.PRIVATE_REPO_URL }}", DISCORD_BOT_TOKEN: "${{ secrets.DISCORD_BOT_TOKEN }}", ACCESS_BOT_TOKEN: "${{ secrets.ACCESS_BOT_TOKEN }}" }
         run: bash app/reteach_cloud/job.sh finish
   failed:
@@ -87,7 +90,7 @@ jobs:
       - *code
       - *python
       - name: DM
-        env: { PRIVATE_REPO_URL: "${{ secrets.PRIVATE_REPO_URL }}", DISCORD_BOT_TOKEN: "${{ secrets.DISCORD_BOT_TOKEN }}", ACCESS_BOT_TOKEN: "${{ secrets.ACCESS_BOT_TOKEN }}" }
+        env: { STEP: "${{ needs.prep.result != 'success' && 'getting the data' || needs.teach.result != 'success' && 'teaching the networks' || needs.finish.outputs.where || 'checking and putting in the new networks' }}", PRIVATE_REPO_URL: "${{ secrets.PRIVATE_REPO_URL }}", DISCORD_BOT_TOKEN: "${{ secrets.DISCORD_BOT_TOKEN }}", ACCESS_BOT_TOKEN: "${{ secrets.ACCESS_BOT_TOKEN }}" }
         run: |
           pip install -q -r app/requirements.txt
-          bash app/reteach_cloud/job.sh dm "The teaching job failed; the old networks stay. Logs: branches teach-run/ and teach-result/ of the private repo. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          bash app/reteach_cloud/job.sh dm "The teaching job failed at this step: $STEP. Today's networks stay. Logs: branches teach-run/ and teach-result/ of the private repo. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
